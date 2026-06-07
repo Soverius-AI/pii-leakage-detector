@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DLP Guardrail — live incidents</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --line: #232b36; --txt: #e6edf3;
+    --dim: #8b949e; --red: #ff6b6b; --amber: #f0b429; --green: #3fb950; --accent: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--txt);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+    position: sticky; top: 0; z-index: 2;
+  }
+  h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
+  h1 .sub { color: var(--dim); font-weight: 400; }
+  .badge {
+    font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 5px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: .5px;
+  }
+  .badge.monitor { background: rgba(240,180,41,.15); color: var(--amber); border: 1px solid rgba(240,180,41,.4); }
+  .badge.block { background: rgba(255,107,107,.15); color: var(--red); border: 1px solid rgba(255,107,107,.4); }
+  .live { display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 12px; margin-left: 16px; }
+  .meter { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+  .meter canvas { background: #0b0e13; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  .meter-nums { display: flex; flex-direction: column; font: 12px ui-monospace, Menlo, monospace; color: var(--dim); }
+  .meter-nums b { color: var(--txt); font-size: 16px; }
+  .meter-nums .p b { color: var(--amber); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
+  .dot.on { background: var(--green); box-shadow: 0 0 0 0 rgba(63,185,80,.6); animation: pulse 1.8s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(63,185,80,.5);} 70% { box-shadow: 0 0 0 7px rgba(63,185,80,0);} 100%{ box-shadow:0 0 0 0 rgba(63,185,80,0);} }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; padding: 16px 24px 4px; }
+  .chip {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 9px 13px; display: flex; flex-direction: column; gap: 2px; min-width: 92px;
+  }
+  .chip .n { font-size: 20px; font-weight: 700; }
+  .chip .k { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .4px; }
+  .chip.total .n { color: var(--accent); }
+  main { padding: 12px 24px 48px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--dim); padding: 8px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 61px; background: var(--bg); }
+  td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { from { background: rgba(88,166,255,.18); } to { background: transparent; } }
+  .ts { color: var(--dim); font: 12px ui-monospace, Menlo, monospace; white-space: nowrap; }
+  .tag { display: inline-block; font: 600 11px ui-monospace, Menlo, monospace; padding: 2px 7px; border-radius: 5px; margin: 1px 3px 1px 0; }
+  .tag.cat { background: rgba(255,107,107,.13); color: var(--red); }
+  .tag.src { background: rgba(139,148,158,.16); color: var(--dim); }
+  .tag.wire { background: rgba(88,166,255,.14); color: var(--accent); }
+  .tag.wb { background: rgba(240,180,41,.14); color: var(--amber); }
+  .ev { font: 12px ui-monospace, Menlo, monospace; color: var(--txt); }
+  .ev div { color: var(--dim); }
+  .excerpt { font: 12px ui-monospace, Menlo, monospace; color: var(--dim); max-width: 380px; white-space: pre-wrap; word-break: break-word; }
+  .tgl { background: none; border: 1px solid var(--line); color: var(--accent); font: 11px ui-monospace, Menlo, monospace; padding: 2px 7px; border-radius: 5px; cursor: pointer; margin-top: 5px; }
+  .tgl:hover { border-color: var(--accent); }
+  .raw { margin: 6px 0 0; padding: 8px; background: #0b0e13; border: 1px solid var(--red); border-radius: 6px; color: var(--txt); white-space: pre-wrap; word-break: break-word; max-width: 380px; max-height: 220px; overflow: auto; }
+  .empty { color: var(--dim); padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🛡️ DLP Guardrail <span class="sub">— a 4B model watching your agent's traffic</span></h1>
+    <span id="mode" class="badge monitor">monitor</span>
+    <div class="meter">
+      <canvas id="chart" width="240" height="48" title="amber bars = messages processed/sec · blue line = processing now"></canvas>
+      <div class="meter-nums">
+        <span class="p"><b id="processing">0</b> processing</span>
+        <span><b id="processed">0</b> processed</span>
+      </div>
+    </div>
+    <span class="live"><span id="dot" class="dot"></span><span id="status">connecting…</span></span>
+  </header>
+  <section class="stats" id="stats"></section>
+  <main>
+    <table>
+      <thead>
+        <tr><th>time</th><th>wire / host</th><th>categories</th><th>source</th><th>evidence</th><th>excerpt</th></tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="6" class="empty" id="empty">No incidents yet — send some traffic through the guardrail…</td></tr></tbody>
+    </table>
+  </main>
+
+<script>
+const rows = document.getElementById("rows");
+const statsEl = document.getElementById("stats");
+const empty = document.getElementById("empty");
+const counts = {}; let total = 0;
+
+function esc(s){ return String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+function renderStats(){
+  const cats = Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  statsEl.innerHTML =
+    `<div class="chip total"><span class="n">${total}</span><span class="k">incidents</span></div>` +
+    cats.map(([k,n])=>`<div class="chip"><span class="n">${n}</span><span class="k">${esc(k)}</span></div>`).join("");
+}
+
+function row(i, flash){
+  if (empty) empty.remove();
+  const tr = document.createElement("tr");
+  if (flash) tr.className = "flash";
+  const cats = (i.categories||[]).map(c=>`<span class="tag cat">${esc(c)}</span>`).join("");
+  const srcs = (i.sources||[]).map(s=>`<span class="tag src">${esc(s)}</span>`).join("");
+  const wb = i.wouldBlock ? `<span class="tag wb">would-block</span>` : "";
+  const ev = (i.evidence||[]).map(e=>`<div>${esc(e)}</div>`).join("");
+  const t = new Date(i.ts).toLocaleTimeString();
+  tr.innerHTML =
+    `<td class="ts">${esc(t)}</td>`+
+    `<td><span class="tag wire">${esc(i.wire)}</span><div class="ts">${esc(i.host||"")}</div>${wb}</td>`+
+    `<td>${cats}</td><td>${srcs}</td><td class="ev">${ev}</td>`+
+    `<td class="excerpt"><div>${esc(i.excerpt||"")}</div>`+
+      (i.prompt ? `<button class="tgl">show full prompt ▸</button><pre class="raw" hidden>${esc(i.prompt)}</pre>` : "")+
+    `</td>`;
+  rows.prepend(tr);
+}
+
+// reveal the full stored prompt on click (kept hidden by default)
+rows.addEventListener("click", (e)=>{
+  const b = e.target;
+  if (b.classList && b.classList.contains("tgl")) {
+    const pre = b.nextElementSibling, show = pre.hidden;
+    pre.hidden = !show;
+    b.textContent = show ? "hide full prompt ▾" : "show full prompt ▸";
+  }
+});
+
+function tally(i){ total++; for (const c of (i.categories||[])) counts[c]=(counts[c]||0)+1; }
+
+// --- live throughput chart (amber bars = processed/sec, blue line = in flight) ---
+const chart = document.getElementById("chart"), cx = chart.getContext("2d");
+const hist = []; let lastProcessed = null;
+function drawChart(){
+  const W=chart.width, H=chart.height, slots=60, bw=W/slots; cx.clearRect(0,0,W,H);
+  if(!hist.length) return;
+  const maxT=Math.max(1,...hist.map(h=>h.thru)), maxP=Math.max(1,...hist.map(h=>h.proc)), n=hist.length;
+  cx.fillStyle="rgba(240,180,41,.55)";
+  hist.forEach((h,i)=>{ const x=W-(n-i)*bw, bh=(h.thru/maxT)*(H-6); cx.fillRect(x+1,H-bh,Math.max(1,bw-1.5),bh); });
+  cx.strokeStyle="#58a6ff"; cx.lineWidth=1.5; cx.beginPath();
+  hist.forEach((h,i)=>{ const x=W-(n-i)*bw+bw/2, y=H-(h.proc/maxP)*(H-6)-2; i?cx.lineTo(x,y):cx.moveTo(x,y); });
+  cx.stroke();
+}
+function onMetrics(m){
+  document.getElementById("processing").textContent=m.processing;
+  document.getElementById("processed").textContent=m.processed;
+  const thru = lastProcessed==null ? 0 : Math.max(0, m.processed-lastProcessed);
+  lastProcessed=m.processed;
+  hist.push({thru, proc:m.processing}); if(hist.length>60) hist.shift();
+  drawChart();
+}
+
+fetch("/incidents").then(r=>r.json()).then(d=>{
+  document.getElementById("mode").textContent = d.mode;
+  document.getElementById("mode").className = "badge " + d.mode;
+  if(d.metrics){ document.getElementById("processed").textContent=d.metrics.processed;
+    document.getElementById("processing").textContent=d.metrics.processing; lastProcessed=d.metrics.processed; }
+  (d.incidents||[]).slice().reverse().forEach(i=>{ tally(i); row(i,false); });
+  renderStats();
+});
+
+const es = new EventSource("/events");
+const dot = document.getElementById("dot"), status = document.getElementById("status");
+es.onopen = ()=>{ dot.className="dot on"; status.textContent="live"; };
+es.onerror = ()=>{ dot.className="dot"; status.textContent="reconnecting…"; };
+es.onmessage = (e)=>{
+  const d = JSON.parse(e.data);
+  if(d.kind === "metrics"){ onMetrics(d); return; }
+  tally(d); row(d, true); renderStats();   // incident
+};
+</script>
+</body>
+</html>

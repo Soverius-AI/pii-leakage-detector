@@ -1,0 +1,27 @@
+{
+  "name": "pii-leakage-detector",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local DLP guardrail — a small local model screens an AI agent's outbound LLM traffic for secrets and PII.",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "tsx src/gateway.ts",
+    "dev": "tsx watch src/gateway.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.0.4",
+    "hono": "^4.12.23",
+    "openai": "^4.77.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
